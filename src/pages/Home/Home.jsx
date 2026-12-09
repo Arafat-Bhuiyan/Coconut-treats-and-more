@@ -3,7 +3,7 @@ import Navbar from "./sections/Navbar/Navbar";
 import Hero from "./sections/Hero/Hero";
 import PromotionPopup from "./sections/Hero/PromotionPopup";
 import WhatsAppButton from "../../components/WhatsAppButton";
-import { trackFacebookEvent } from "../../utils/facebookTracking";
+import { trackFacebookEvent, trackAddToCartOnce } from "../../utils/facebookTracking";
 
 import Testimonials from "./sections/Testimonials/Testimonials";
 import Footer from "./sections/Footer/Footer";
@@ -97,6 +97,7 @@ export const Home = () => {
       e.preventDefault();
     }
     setShowPromo(false);
+    trackAddToCartOnce({ value: 1500, num_items: 2 });
     window.dispatchEvent(new CustomEvent("set-order-quantity", { detail: 2 }));
 
     const scrollToOrder = () => {

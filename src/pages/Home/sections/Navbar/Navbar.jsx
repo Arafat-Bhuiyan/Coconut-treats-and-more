@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { ShoppingCart, Menu, X } from "lucide-react";
+import { trackAddToCartOnce } from "../../../../utils/facebookTracking";
 
 const Navbar = () => {
     const [isOpen, setIsOpen] = useState(false);
@@ -18,6 +19,7 @@ const Navbar = () => {
         } catch {
             // ignore
         }
+        trackAddToCartOnce({ value: 1500, num_items: 2 });
         const orderEl = document.getElementById('order-form-details') || document.getElementById('order');
         if (orderEl) {
             const navOffset = 90;

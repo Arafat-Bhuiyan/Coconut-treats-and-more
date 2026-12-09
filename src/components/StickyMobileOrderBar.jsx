@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { ShoppingBag, ChevronRight } from "lucide-react";
+import { trackAddToCartOnce } from "../utils/facebookTracking";
 
 const StickyMobileOrderBar = ({ initialPkg = 2, initialTotal = "৳1,500" }) => {
   const [isVisible, setIsVisible] = useState(false);
@@ -46,6 +47,8 @@ const StickyMobileOrderBar = ({ initialPkg = 2, initialTotal = "৳1,500" }) => 
     } catch {
       // ignore
     }
+    const numericTotal = parseInt(String(total || "").replace(/[^0-9]/g, ""), 10) || (pkg * 750);
+    trackAddToCartOnce({ value: numericTotal, num_items: pkg });
     const formSection = document.getElementById("order-form-details");
     if (formSection) {
       const navOffset = 90;

@@ -1,8 +1,10 @@
 import { ShoppingBag, Star } from "lucide-react";
+import { trackAddToCartOnce } from "../../../../utils/facebookTracking";
 
 const Testimonials = () => {
     const scrollToCheckoutForm = (e) => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        trackAddToCartOnce({ value: 1500, num_items: 2 });
         const target = document.getElementById('order-form-details') || document.getElementById('order');
         if (target) {
             const navOffset = 90;

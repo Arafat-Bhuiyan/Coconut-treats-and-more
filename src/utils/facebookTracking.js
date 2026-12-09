@@ -15,6 +15,100 @@ async function sha256(message) {
 }
 
 let lastInitUserKey = null;
+let hasFiredAddToCart = false;
+let hasFiredInitiateCheckout = false;
+const sentBrowserPurchaseIds = new Set();
+
+function getSessionFlag(key) {
+  if (typeof window === "undefined") return false;
+  try {
+    return sessionStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setSessionFlag(key, value) {
+  if (typeof window === "undefined") return;
+  try {
+    if (value) {
+      sessionStorage.setItem(key, "1");
+    } else {
+      sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Fires AddToCart strictly ONCE per order session — ONLY on real "Order / Add to Cart" CTA button clicks.
+ * Never fires on +/- quantity buttons or page reload.
+ * Sends identical event_id to both Meta Pixel (eventID) and Conversions API (event_id) for 100% deduplication.
+ */
+export function trackAddToCartOnce(eventParams = {}, rawUserData = {}) {
+  if (hasFiredAddToCart || getSessionFlag("cc_atc_fired")) {
+    return false;
+  }
+  hasFiredAddToCart = true;
+  setSessionFlag("cc_atc_fired", true);
+
+  const eventId = `atc_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  trackFacebookEvent(
+    "AddToCart",
+    {
+      content_name: "Premium Coconut Pudding (6pc Box)",
+      content_ids: ["coconut-pudding-6pc"],
+      content_type: "product",
+      currency: "BDT",
+      value: 1500,
+      num_items: 2,
+      ...eventParams,
+    },
+    rawUserData,
+    { eventId }
+  );
+  return true;
+}
+
+/**
+ * Fires InitiateCheckout strictly ONCE per order session (survives page reloads until order completes).
+ * Sends identical event_id to both Meta Pixel (eventID) and Conversions API (event_id) for 100% deduplication.
+ */
+export function trackInitiateCheckoutOnce(eventParams = {}, rawUserData = {}) {
+  if (hasFiredInitiateCheckout || getSessionFlag("cc_ic_fired")) {
+    return false;
+  }
+  hasFiredInitiateCheckout = true;
+  setSessionFlag("cc_ic_fired", true);
+
+  const eventId = `ic_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  trackFacebookEvent(
+    "InitiateCheckout",
+    {
+      content_name: "Premium Coconut Pudding (6pc Box)",
+      content_ids: ["coconut-pudding-6pc"],
+      content_type: "product",
+      currency: "BDT",
+      value: 1500,
+      num_items: 2,
+      ...eventParams,
+    },
+    rawUserData,
+    { eventId }
+  );
+  return true;
+}
+
+/**
+ * Resets per-order funnel guards after a Purchase completes so a subsequent new order is tracked cleanly.
+ */
+export function resetOrderFunnelTracking() {
+  hasFiredAddToCart = false;
+  hasFiredInitiateCheckout = false;
+  setSessionFlag("cc_atc_fired", false);
+  setSessionFlag("cc_ic_fired", false);
+}
 
 // Clean and format Bangladeshi phone numbers to international standard
 function formatPhoneForMeta(phone) {
@@ -109,6 +203,15 @@ export async function trackFacebookEvent(eventName, eventParams = {}, rawUserDat
 
   // 1. Use provided eventId (e.g. orderId for Purchase deduplication) or generate unique event ID
   const eventId = options?.eventId || `evt_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+
+  // Hard guard: never fire Browser Purchase twice for the same order_id
+  if (String(eventName || "").toLowerCase() === "purchase") {
+    if (sentBrowserPurchaseIds.has(eventId)) {
+      console.info(`[Meta Tracking] Duplicate Purchase skipped for ID: ${eventId}`);
+      return;
+    }
+    sentBrowserPurchaseIds.add(eventId);
+  }
 
   // 2. Load and cache user data for Advanced Matching
   let finalUserData = { ...rawUserData };

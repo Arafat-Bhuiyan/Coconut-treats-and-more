@@ -15,7 +15,15 @@ import {
 } from "lucide-react";
 import OrderSuccessPopup from "../Order/OrderSuccessPopup";
 import VideoReelStrip from "./VideoReelStrip";
-import { trackFacebookEvent, getMetaBrowserIds, getTrackingTestFlags, isTestOrderInput } from "../../../../utils/facebookTracking";
+import {
+  trackFacebookEvent,
+  trackAddToCartOnce,
+  trackInitiateCheckoutOnce,
+  resetOrderFunnelTracking,
+  getMetaBrowserIds,
+  getTrackingTestFlags,
+  isTestOrderInput,
+} from "../../../../utils/facebookTracking";
 import { checkRestrictedDeliveryArea } from "../../../../utils/deliveryAreaCheck";
 
 const REVIEW_IMAGES = Array.from({ length: 8 }, (_, i) => `/reviews/${i + 1}.webp`);
@@ -132,16 +140,12 @@ const Hero = () => {
     if (hasInitiatedCheckoutRef.current) return;
     hasInitiatedCheckoutRef.current = true;
     try {
-      trackFacebookEvent("InitiateCheckout", {
-        content_name: "Premium Coconut Pudding (6pc Box)",
-        content_ids: ["coconut-pudding-6pc"],
-        content_type: "product",
+      const fired = trackInitiateCheckoutOnce({
         value: grandTotalNumber,
         num_items: selectedPkg,
-        currency: "BDT"
       }, overrideUserData);
 
-      if (typeof window !== "undefined" && window.ttq) {
+      if (fired && typeof window !== "undefined" && window.ttq) {
         window.ttq.track("InitiateCheckout", {
           content_id: "coconut-pudding-6pc",
           content_name: "Premium Coconut Pudding (6pc Box)",
@@ -167,7 +171,11 @@ const Hero = () => {
     } catch {
       // ignore
     }
-    triggerInitiateCheckoutOnce();
+    // Fire AddToCart ONCE only on real "অর্ডার করুন" CTA click (never on +/- or reload)
+    trackAddToCartOnce({
+      value: grandTotalNumber,
+      num_items: selectedPkg,
+    });
     const formSection = document.getElementById("order-form-details");
     if (formSection) {
       const navOffset = 90;
@@ -180,6 +188,7 @@ const Hero = () => {
     setOrderPlaced(false);
     setFormError("");
     submittingRef.current = false;
+    triggerInitiateCheckoutOnce();
     try {
       const saved = localStorage.getItem("coconut_customer_info");
       if (saved) {
@@ -531,6 +540,8 @@ const Hero = () => {
       }
 
       // 3. Only now show Success screen and reset form
+      resetOrderFunnelTracking();
+      hasInitiatedCheckoutRef.current = false;
       submittingRef.current = false;
       setIsSubmitting(false);
       setOrderPlaced(true);
@@ -815,16 +826,6 @@ const Hero = () => {
                           onClick={() => {
                             const nextPkg = Math.max(1, selectedPkg - 1);
                             setSelectedPkg(nextPkg);
-                            try {
-                              trackFacebookEvent("AddToCart", {
-                                content_name: "Premium Coconut Pudding (6pc Box)",
-                                content_ids: ["coconut-pudding-6pc"],
-                                content_type: "product",
-                                value: nextPkg * basePrice,
-                                num_items: nextPkg,
-                                currency: "BDT"
-                              });
-                            } catch { /* ignore */ }
                           }}
                           style={{ touchAction: "manipulation" }}
                           className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center bg-[#4A6741]/10 hover:bg-[#4A6741]/20 active:bg-[#4A6741]/30 text-[#4A6741] border-r-2 border-[#4A6741]/40 transition-colors select-none text-xl sm:text-2xl font-black cursor-pointer"
@@ -840,16 +841,6 @@ const Hero = () => {
                           onClick={() => {
                             const nextPkg = Math.min(50, selectedPkg + 1);
                             setSelectedPkg(nextPkg);
-                            try {
-                              trackFacebookEvent("AddToCart", {
-                                content_name: "Premium Coconut Pudding (6pc Box)",
-                                content_ids: ["coconut-pudding-6pc"],
-                                content_type: "product",
-                                value: nextPkg * basePrice,
-                                num_items: nextPkg,
-                                currency: "BDT"
-                              });
-                            } catch { /* ignore */ }
                           }}
                           style={{ touchAction: "manipulation" }}
                           className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center bg-[#4A6741] hover:bg-[#3E5837] active:bg-[#32492c] text-white border-l-2 border-[#4A6741]/40 transition-colors select-none text-xl sm:text-2xl font-black cursor-pointer"
