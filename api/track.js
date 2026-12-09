@@ -86,11 +86,11 @@ function isPublicIp(ip) {
 
 function extractRealVisitorIp(req) {
   const headers = req.headers || {};
-  // Strict priority order — Vercel Edge authoritative header first (prevents spoofed cf-connecting-ip on direct Vercel)
-  // NEVER fall back to req.socket.remoteAddress (server/proxy IP)
+  // Strict priority order — x-forwarded-for first (Vercel client IP), preferring public IPv6 when available.
+  // NEVER fall back to req.socket.remoteAddress (server/proxy IP).
   const headerSources = [
-    ['x-vercel-forwarded-for', headers['x-vercel-forwarded-for']],
     ['x-forwarded-for', headers['x-forwarded-for']],
+    ['x-vercel-forwarded-for', headers['x-vercel-forwarded-for']],
     ['x-real-ip', headers['x-real-ip']],
     ['cf-connecting-ip', headers['cf-connecting-ip']],
     ['true-client-ip', headers['true-client-ip']],
@@ -200,27 +200,52 @@ export default async function handler(req, res) {
       ...(userData?.fbc ? { fbc: userData.fbc } : {}),
     };
 
+    // Normalize standard Meta event names so PageView is ALWAYS sent as standard "PageView"
+    const STANDARD_EVENTS = {
+      pageview: 'PageView',
+      viewcontent: 'ViewContent',
+      addtocart: 'AddToCart',
+      initiatecheckout: 'InitiateCheckout',
+      contact: 'Contact',
+      lead: 'Lead',
+    };
+    const rawEventKey = String(eventName || '').trim().toLowerCase();
+    const normalizedEventName = STANDARD_EVENTS[rawEventKey] || String(eventName || '').trim();
+
+    // Build custom_data ONLY when real commerce fields exist (NEVER attach currency/custom_data to PageView!)
+    const customData = {};
+    if (normalizedEventName !== 'PageView' && eventParams && typeof eventParams === 'object') {
+      const parsedVal = eventParams.value !== undefined && eventParams.value !== null && eventParams.value !== ''
+        ? parseFloat(eventParams.value)
+        : NaN;
+      if (!Number.isNaN(parsedVal)) {
+        customData.value = parsedVal;
+        customData.currency = eventParams.currency || 'BDT';
+      }
+      if (eventParams.content_name) customData.content_name = eventParams.content_name;
+      if (eventParams.content_ids) customData.content_ids = eventParams.content_ids;
+      if (eventParams.contents) customData.contents = eventParams.contents;
+      if (eventParams.content_type) customData.content_type = eventParams.content_type;
+      if (eventParams.order_id) customData.order_id = eventParams.order_id;
+      if (eventParams.num_items !== undefined && eventParams.num_items !== null) {
+        const parsedItems = parseInt(eventParams.num_items, 10);
+        if (!Number.isNaN(parsedItems)) customData.num_items = parsedItems;
+      }
+    }
+
+    const eventData = {
+      event_name: normalizedEventName,
+      event_time: eventTime || Math.floor(Date.now() / 1000),
+      action_source: "website",
+      event_id: eventId,
+      event_source_url: userData?.sourceUrl || req.headers.referer || "https://coconuttreatsmore.com/",
+      user_data: metaUserData,
+      ...(Object.keys(customData).length > 0 ? { custom_data: customData } : {}),
+    };
+
     const metaPayload = {
       ...(resolvedTestCode ? { test_event_code: resolvedTestCode } : {}),
-      data: [
-        {
-          event_name: eventName,
-          event_time: eventTime || Math.floor(Date.now() / 1000),
-          action_source: "website",
-          event_id: eventId,
-          event_source_url: userData?.sourceUrl || req.headers.referer || "https://coconuttreatsmore.com/",
-          user_data: metaUserData,
-          custom_data: {
-            value: eventParams?.value ? parseFloat(eventParams.value) : undefined,
-            currency: eventParams?.currency || 'BDT',
-            content_name: eventParams?.content_name,
-            content_ids: eventParams?.content_ids,
-            contents: eventParams?.contents,
-            content_type: eventParams?.content_type,
-            num_items: eventParams?.num_items ? parseInt(eventParams.num_items, 10) : undefined,
-          }
-        }
-      ]
+      data: [eventData],
     };
 
     // Forward the event to Meta Graph API

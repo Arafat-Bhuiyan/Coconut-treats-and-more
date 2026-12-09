@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import net from 'net';
 
 /**
  * Secure Serverless Proxy for Google Apps Script + Authoritative Single Meta CAPI Purchase
@@ -33,56 +34,90 @@ function formatBDPhoneForMeta(phone) {
 
 function normalizeIp(raw) {
   if (!raw || typeof raw !== 'string') return '';
-  let ip = raw.trim();
-  if (ip.toLowerCase().startsWith('::ffff:')) ip = ip.slice(7);
-  if (ip.startsWith('[') && ip.endsWith(']')) ip = ip.slice(1, -1);
+  let ip = raw.trim().replace(/^"|"$/g, '');
+  if (ip.toLowerCase().startsWith('for=')) {
+    ip = ip.slice(4).trim().replace(/^"|"$/g, '');
+  }
+  if (ip.startsWith('[')) {
+    const closeIdx = ip.indexOf(']');
+    if (closeIdx !== -1) ip = ip.slice(1, closeIdx);
+  } else if (/^\d{1,3}(?:\.\d{1,3}){3}:\d+$/.test(ip)) {
+    ip = ip.slice(0, ip.lastIndexOf(':'));
+  }
+  if (ip.toLowerCase().startsWith('::ffff:')) {
+    const v4Part = ip.slice(7);
+    if (net.isIP(v4Part) === 4) ip = v4Part;
+  }
+  const pctIdx = ip.indexOf('%');
+  if (pctIdx !== -1) ip = ip.slice(0, pctIdx);
   return ip.trim();
 }
 
-function isPrivateOrLocalIp(ip) {
-  if (!ip) return true;
+function isPublicIp(ip) {
+  const version = net.isIP(ip);
+  if (!version) return false;
   const lower = ip.toLowerCase();
-  if (
-    lower === '::1' ||
-    lower === 'localhost' ||
-    lower.startsWith('127.') ||
-    lower.startsWith('10.') ||
-    lower.startsWith('192.168.') ||
-    lower.startsWith('169.254.') ||
-    lower.startsWith('fc') ||
-    lower.startsWith('fd') ||
-    lower.startsWith('fe80:')
-  ) {
+  if (version === 4) {
+    const parts = lower.split('.').map(Number);
+    if (parts.length !== 4 || parts.some(Number.isNaN)) return false;
+    const [a, b] = parts;
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      a >= 224
+    ) {
+      return false;
+    }
     return true;
   }
-  if (lower.startsWith('172.')) {
-    const secondOctet = parseInt(lower.split('.')[1], 10);
-    if (secondOctet >= 16 && secondOctet <= 31) return true;
+  if (
+    lower === '::' ||
+    lower === '::1' ||
+    lower.startsWith('fc') ||
+    lower.startsWith('fd') ||
+    lower.startsWith('fe8') ||
+    lower.startsWith('fe9') ||
+    lower.startsWith('fea') ||
+    lower.startsWith('feb') ||
+    lower.startsWith('ff')
+  ) {
+    return false;
   }
-  return false;
+  return true;
 }
 
 function extractRealVisitorIp(req) {
   const headers = req.headers || {};
-  const candidates = [
-    headers['cf-connecting-ip'],
-    headers['true-client-ip'],
-    headers['x-vercel-forwarded-for'],
-    headers['x-forwarded-for'],
-    headers['x-real-ip'],
-    req.socket?.remoteAddress,
+  // Same strict priority as /api/track: x-forwarded-for first, prefer public IPv6 if present, NEVER req.socket.remoteAddress
+  const headerSources = [
+    ['x-forwarded-for', headers['x-forwarded-for']],
+    ['x-vercel-forwarded-for', headers['x-vercel-forwarded-for']],
+    ['x-real-ip', headers['x-real-ip']],
+    ['cf-connecting-ip', headers['cf-connecting-ip']],
+    ['true-client-ip', headers['true-client-ip']],
+    ['forwarded', headers['forwarded']],
   ];
-  for (const rawHeader of candidates) {
+
+  let firstPublicV4 = null;
+  for (const [sourceName, rawHeader] of headerSources) {
     if (!rawHeader) continue;
-    const parts = Array.isArray(rawHeader)
-      ? rawHeader.flatMap((v) => String(v).split(','))
-      : String(rawHeader).split(',');
-    for (const part of parts) {
-      const ip = normalizeIp(part);
-      if (ip && !isPrivateOrLocalIp(ip)) return ip;
+    const rawList = Array.isArray(rawHeader) ? rawHeader : [String(rawHeader)];
+    const tokens = rawList.flatMap((v) =>
+      sourceName === 'forwarded' ? v.split(/[;,]/g) : v.split(',')
+    );
+    for (const token of tokens) {
+      const ip = normalizeIp(token);
+      if (!ip || !isPublicIp(ip)) continue;
+      const version = net.isIP(ip);
+      if (version === 6) return ip;
+      if (version === 4 && !firstPublicV4) firstPublicV4 = ip;
     }
   }
-  return '';
+  return firstPublicV4 || '';
 }
 
 function parseCookieHeader(cookieHeader, name) {
@@ -94,13 +129,24 @@ function parseCookieHeader(cookieHeader, name) {
 
 function isTestOrderServer(req, orderData) {
   const metaTracking = orderData?.meta_tracking || {};
+  // 1. Explicit test flag or ?test=1 / ?test=true URL parameter
   if (orderData?.is_test === true || metaTracking.is_test === true) return true;
   const sourceUrl = String(metaTracking.source_url || req.headers?.referer || '');
   if (/[?&]test=(1|true)(&|$)/i.test(sourceUrl)) return true;
-  const note = String(orderData?.Note || '');
-  if (/\btest\b/i.test(note) || note.includes('টেস্ট')) return true;
-  const addrAndName = `${orderData?.Customer || ''} ${orderData?.Address || ''}`;
-  if (addrAndName.includes('সিস্টেম লাইভ টেস্ট') || /\blive audit\b/i.test(addrAndName)) return true;
+
+  // 2. Explicit test marker in Customer Name (e.g. "TEST - Mobile Check") or Address (automated system test tag)
+  const customerName = String(orderData?.Customer || orderData?.from_name || '').trim();
+  const address = String(orderData?.Address || '');
+  if (/^test(\b|\s|-|_|:)/i.test(customerName) || address.includes('সিস্টেম লাইভ টেস্ট') || /\blive audit\b/i.test(`${customerName} ${address}`)) {
+    return true;
+  }
+
+  // 3. Exact test-only Note (never excludes real customer notes like "test kore dekhte chai")
+  const rawNote = String(orderData?.Note || '')
+    .replace(/^\[(Cash on Delivery|bKash|3\+ Box[^\]]*)\]\s*/i, '')
+    .trim();
+  if (/^(\[?test\]?|টেস্ট|test order)$/i.test(rawNote)) return true;
+
   return false;
 }
 
@@ -175,6 +221,7 @@ async function sendAuthoritativeCapiPurchase(req, orderData, orderId) {
           ...(fbc ? { fbc } : {}),
         },
         custom_data: {
+          order_id: orderId,
           value: numericTotal,
           currency: 'BDT',
           content_name: 'Premium Coconut Pudding (6pc Box)',
@@ -435,7 +482,7 @@ export default async function handler(req, res) {
     // Record order timestamp for 3-second double-tap guard
     recentOrdersCache.set(idempotencyKey, Date.now());
 
-    const orderId = orderData.order_id || `ORD_${Date.now()}_${cleanPhone.slice(-4)}`;
+    const orderId = orderData.order_id || `ORD_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     orderData.Phone = phone;
     orderData.Address = address;
 

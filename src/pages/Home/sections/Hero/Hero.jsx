@@ -375,7 +375,11 @@ const Hero = () => {
     const capturedPhone = standardPhone;
     const capturedName = rawName;
     const capturedEmail = rawEmail;
-    const orderId = `ORD_${Date.now()}_${capturedPhone.slice(-4)}`;
+    const randomOrderSuffix =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID().replace(/-/g, "").slice(0, 8)
+        : Math.random().toString(36).slice(2, 10);
+    const orderId = `ORD_${Date.now()}_${randomOrderSuffix}`;
     const { fbp, fbc } = getMetaBrowserIds();
     const { testEventCode } = getTrackingTestFlags();
     const isTestOrder = isTestOrderInput(rawNote, fullAddress, capturedName);
@@ -474,6 +478,7 @@ const Hero = () => {
       if (!isTestOrder) {
         try {
           await trackFacebookEvent("Purchase", {
+            order_id: orderId,
             value: grandTotalNumber,
             currency: "BDT",
             content_name: "Premium Coconut Pudding (6pc Box)",

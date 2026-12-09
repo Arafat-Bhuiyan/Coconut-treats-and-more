@@ -178,13 +178,21 @@ export function getTrackingTestFlags() {
 }
 
 // Check if order note/address/name indicates a test order (never counted as real Purchase)
+// Tightened so real customer notes like "test kore dekhte chai" are NEVER falsely excluded.
 export function isTestOrderInput(note = "", address = "", name = "") {
   const { isTestUrl } = getTrackingTestFlags();
   if (isTestUrl) return true;
-  const noteStr = String(note || "");
-  if (/\btest\b/i.test(noteStr) || noteStr.includes("টেস্ট")) return true;
-  const combined = `${name || ""} ${address || ""}`;
-  if (combined.includes("সিস্টেম লাইভ টেস্ট") || /\blive audit\b/i.test(combined)) return true;
+  const trimmedName = String(name || "").trim();
+  const addressStr = String(address || "");
+  if (
+    /^test(\b|\s|-|_|:)/i.test(trimmedName) ||
+    addressStr.includes("সিস্টেম লাইভ টেস্ট") ||
+    /\blive audit\b/i.test(`${trimmedName} ${addressStr}`)
+  ) {
+    return true;
+  }
+  const trimmedNote = String(note || "").trim();
+  if (/^(\[?test\]?|টেস্ট|test order)$/i.test(trimmedNote)) return true;
   return false;
 }
 
