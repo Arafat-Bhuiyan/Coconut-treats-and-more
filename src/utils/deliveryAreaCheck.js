@@ -26,7 +26,7 @@ export const OUTSIDE_DHAKA_DIVISIONS = [
       // মানিকগঞ্জ
       "manikganj", "manikgonj", "মানিকগঞ্জ", "singair", "সিংগাইর", "saturia", "সাটুরিয়া", "সাটুরিয়া", "shibalaya", "শিবালয়", "shibaloy", "harirampur", "হরিরামপুর", "ghior", "ঘিওর", "daulatpur", "দৌলতপুর",
       // নরসিংদী
-      "narsingdi", "নরসিংদী", "belabo", "বেলাবো", "monohardi", "মনোহরদী", "raipura", "রায়পুরা", "রায়পুরা", "shibpur", "শিবপুর",
+      "narsingdi", "narshingdi", "narshindi", "নরসিংদী", "নরসিংদি", "madhabdi", "madhobdi", "মাধবদী", "মাধবদি", "palash", "পলাশ", "ghorashal", "ঘোড়াশাল", "ঘোড়াশাল", "panchdona", "পাঁচদোনা", "belabo", "বেলাবো", "monohardi", "মনোহরদী", "raipura", "রায়পুরা", "রায়পুরা", "shibpur", "শিবপুর",
       // সাভার, আশুলিয়া, কেরানীগঞ্জ, দোহার, ধামরাই
       "savar", "সাভার", "ashulia", "আশুলিয়া", "আশুলিয়া", "keraniganj", "keranigonj", "কেরানীগঞ্জ", "কেরানিগঞ্জ",
       "dohar", "দোহার", "joypara", "জয়পাড়া", "জয়পাড়া", "dhamrai", "ধামরাই"
